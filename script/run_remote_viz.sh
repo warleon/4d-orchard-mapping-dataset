@@ -38,7 +38,7 @@ REMOTE_IP="172.31.1.233"   # anthony-gpu's private IP - advertised via ROS_IP
 INSTANCE_ID="i-05151ab6735fec5a4"
 LOCAL_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-RVIZ_CONFIG="config/rviz/semantic_pointcloud.rviz"
+RVIZ_CONFIG=""
 SKIP_RVIZ=0
 SKIP_TUNNEL=0
 
@@ -65,6 +65,20 @@ fi
 LAUNCH_FILE="$1"
 shift
 LAUNCH_ARGS=("$@")
+
+if [[ -z "$RVIZ_CONFIG" ]]; then
+  # default to the rviz config named after the launch file (e.g.
+  # view_grape_bag.launch -> config/rviz/view_grape_bag.rviz) if one exists,
+  # since each launch file under launch/ generally has its own dedicated
+  # config - falling back to semantic_pointcloud.rviz otherwise, this
+  # script's long-standing default
+  CANDIDATE="config/rviz/$(basename "$LAUNCH_FILE" .launch).rviz"
+  if [[ -f "$LOCAL_REPO/$CANDIDATE" ]]; then
+    RVIZ_CONFIG="$CANDIDATE"
+  else
+    RVIZ_CONFIG="config/rviz/semantic_pointcloud.rviz"
+  fi
+fi
 
 ssh_remote() {
   # retries transient SSM-tunnel failures (exit 255, e.g. "Plugin with name
@@ -131,9 +145,24 @@ echo "==> master is up"
 
 SSHUTTLE_PIDFILE=/tmp/run_remote_viz_sshuttle.pid
 if [[ "$SKIP_TUNNEL" -eq 0 ]]; then
+  TUNNEL_ALIVE=0
   if [[ -f "$SSHUTTLE_PIDFILE" ]] && sudo kill -0 "$(cat "$SSHUTTLE_PIDFILE")" 2>/dev/null; then
+    # the process surviving isn't enough - its ssh session can have dropped
+    # (e.g. the transient SSM "Port" error seen elsewhere in this script)
+    # while sshuttle itself keeps running without actually routing anymore
+    if timeout 5 bash -c "echo >/dev/tcp/$REMOTE_IP/11311" 2>/dev/null; then
+      TUNNEL_ALIVE=1
+    fi
+  fi
+  if [[ "$TUNNEL_ALIVE" -eq 1 ]]; then
     echo "==> sshuttle tunnel already running (pid $(cat "$SSHUTTLE_PIDFILE")), reusing it"
   else
+    if [[ -f "$SSHUTTLE_PIDFILE" ]]; then
+      echo "==> existing tunnel (pid $(cat "$SSHUTTLE_PIDFILE")) is stale, restarting it"
+      sudo kill "$(cat "$SSHUTTLE_PIDFILE")" 2>/dev/null || true
+      rm -f "$SSHUTTLE_PIDFILE"
+      sleep 1
+    fi
     echo "==> starting sshuttle tunnel to $REMOTE_IP (needs sudo)"
     nix --extra-experimental-features "nix-command flakes" shell nixpkgs#sshuttle --command \
       sudo env AWS_CONFIG_FILE="$HOME/.aws/config" AWS_SHARED_CREDENTIALS_FILE="$HOME/.aws/credentials" \
