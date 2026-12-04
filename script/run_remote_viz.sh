@@ -149,7 +149,12 @@ export ROS_MASTER_URI="http://$REMOTE_IP:11311"
 
 echo "==> waiting for topics to be reachable through the tunnel"
 cd "$LOCAL_REPO"
+# devel/setup.bash's bash-completion registration (`complete ...`) assumes an
+# interactive shell and fails under this script's non-interactive bash - set
+# -e would otherwise treat that harmless failure as fatal and abort here
+set +e
 source ws/devel/setup.bash
+set -e
 for _ in $(seq 1 20); do
   if timeout 5 rostopic list >/dev/null 2>&1; then
     echo "==> topics reachable"
