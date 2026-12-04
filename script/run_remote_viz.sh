@@ -67,7 +67,22 @@ shift
 LAUNCH_ARGS=("$@")
 
 ssh_remote() {
-  env -u PYTHONPATH -u PYTHONHOME -u LD_LIBRARY_PATH ssh "$SSH_HOST" "$@"
+  # retries transient SSM-tunnel failures (exit 255, e.g. "Plugin with name
+  # Port not found" from a momentarily flaky SSM agent) - set -e means a
+  # single bad roll here would otherwise kill the whole script even though
+  # the next attempt typically succeeds seconds later
+  local attempt
+  for attempt in 1 2 3 4 5; do
+    if env -u PYTHONPATH -u PYTHONHOME -u LD_LIBRARY_PATH ssh "$SSH_HOST" "$@"; then
+      return 0
+    fi
+    local status=$?
+    if [[ "$status" -ne 255 || "$attempt" -eq 5 ]]; then
+      return "$status"
+    fi
+    echo "    ssh attempt $attempt failed (transient SSM error?), retrying in 3s" >&2
+    sleep 3
+  done
 }
 
 echo "==> checking anthony-gpu instance state"
