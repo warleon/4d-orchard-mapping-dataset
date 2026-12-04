@@ -1,0 +1,43 @@
+<launch>
+<!-- Bare-bones playback viewer for a grape-rig bag: just the ZED front
+     camera video and the raw Ouster point cloud, straight from the bag -
+     no faster-lio mapping, no YOLO detection. Useful for quickly eyeballing
+     a bag's contents (e.g. confirming a new recording looks sane) without
+     bringing up the full semantic_pointcloud_grape.launch pipeline.
+
+     /os_cloud_node/points is already decoded in the bag (frame_id
+     "os_sensor", see mapping_ouster_grape.launch's own comment) and is
+     played back as-is, unlike /cloud_registered which only exists while
+     faster-lio is mapping. The ZED image still needs zed_decompress_node.py
+     since this environment's compressed_image_transport build doesn't
+     register its pluginlib plugin (see semantic_pointcloud_grape.launch's
+     comment) - rviz can't subscribe to .../compressed directly here. -->
+
+  <arg name="data_bag" default="$(dirname)/../../rosbag_compressed_2022-09-15-14-23-20.bag"/>
+  <arg name="rate" default="1.0" doc="bag playback rate"/>
+  <arg name="start_offset" default="0.0" doc="seconds into the bag to start
+       playback from (rosbag play --start)"/>
+  <arg name="play_delay" default="2" doc="seconds to wait before playing the
+       bag, so the decompress node is up before images start arriving"/>
+  <arg name="rviz" default="true" doc="show config/rviz/view_grape_bag.rviz
+       (raw video + raw point cloud)"/>
+  <arg name="rviz_launch_prefix" default="env LIBGL_ALWAYS_SOFTWARE=1 nice"
+       doc="see semantic_pointcloud_grape.launch's own doc for this arg -
+       nixGLIntel assumes a local Intel GPU, wrong for a remote/ssh -X rviz"/>
+
+  <node pkg="semantic_pointcloud" type="zed_decompress_node.py" name="zed_front_decompress">
+    <remap from="~in" to="/front/zed_node/rgb/image_rect_color/compressed"/>
+    <remap from="~out" to="/front/zed_node/rgb/image_rect_color_raw"/>
+  </node>
+
+  <param name="use_sim_time" value="true"/>
+  <node pkg="rosbag" type="play" name="data_bag_player" output="screen" required="true"
+        launch-prefix="bash -c 'sleep $(arg play_delay); $0 $@' "
+        args="--clock $(arg data_bag) --rate $(arg rate) --start $(arg start_offset)"/>
+
+  <group if="$(arg rviz)">
+    <node launch-prefix="$(arg rviz_launch_prefix)" pkg="rviz" type="rviz" name="view_grape_bag_rviz"
+          args="-d $(dirname)/../config/rviz/view_grape_bag.rviz"/>
+  </group>
+
+</launch>

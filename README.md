@@ -1,11 +1,15 @@
 # MY CHANGES
 
-## to extract_image
-run in separate terminals
+## to extract_image (grape rig)
+`extract_grape_images.launch` bundles mapping, ZED decompression, and bag
+playback into one launch file, so this only needs two terminals instead of
+the apple rig's three:
 ```
-nixGLIntel roslaunch /home/warleon/Projects/macanudo/study-repos/4d-orchard-mapping-dataset/launch/mapping_ouster128_with_driver.launch
-python3 script/extract_image.py --output_dir ./dataset/extracted --offset 45 --num_images 5
-rosbag play dataset/data.bag --clock --rate 0.2
+roslaunch launch/extract_grape_images.launch \
+  data_bag:=/path/to/rosbag_compressed_*.bag
+python3 script/extract_image.py --output_dir dataset/extracted/grapes \
+  --image_topic /front/zed_node/rgb/image_rect_color_raw \
+  --rotate 0 --offset 10 --num_images 30
 ```
 
 
@@ -191,9 +195,9 @@ Once that's up, run the extractor in a separate terminal against the same
 ROS master:
 
 ```
-python3 script/extract_image.py --output_dir ~/grape_extracted \
+python3 script/extract_image.py --output_dir dataset/extracted/grapes \
   --image_topic /front/zed_node/rgb/image_rect_color_raw \
-  --rotate 0 --offset 30 --num_images 20
+  --rotate 0 --offset 10 --num_images 30
 ```
 
 `--rotate 0` matters: the script's default (`--rotate 1`) assumes the apple
