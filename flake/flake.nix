@@ -114,6 +114,12 @@
               eigen-conversions
               std-srvs
               topic-tools
+              # lets rviz subscribe to .../compressed topics directly (JPEG,
+              # a tiny fraction of the raw image's bytes) instead of needing
+              # a raw republish - matters for view_grape_bag.launch over the
+              # bandwidth-constrained SSM-tunneled remote-viz setup, where
+              # the raw ZED image was too large to arrive at all
+              compressed-image-transport
               # ... other ROS packages
             ];
           };

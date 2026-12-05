@@ -46,14 +46,14 @@ Visualization Manager:
       Value: true
     - Class: rviz/Image
       Enabled: true
-      Image Topic: /front/zed_node/rgb/image_rect_color_raw
+      Image Topic: /front/zed_node/rgb/image_rect_color
       Max Value: 1
       Median window: 5
       Min Value: 0
       Name: Image
       Normalize Range: true
       Queue Size: 2
-      Transport Hint: raw
+      Transport Hint: compressed
       Unreliable: false
       Value: true
     - Alpha: 1

@@ -8,27 +8,26 @@
      /os_cloud_node/points is already decoded in the bag (frame_id
      "os_sensor", see mapping_ouster_grape.launch's own comment) and is
      played back as-is, unlike /cloud_registered which only exists while
-     faster-lio is mapping. The ZED image still needs zed_decompress_node.py
-     since this environment's compressed_image_transport build doesn't
-     register its pluginlib plugin (see semantic_pointcloud_grape.launch's
-     comment) - rviz can't subscribe to .../compressed directly here. -->
+     faster-lio is mapping. Unlike extract_grape_images.launch and
+     semantic_pointcloud_grape.launch, this one doesn't decompress the ZED
+     image via zed_decompress_node.py - rviz subscribes straight to
+     .../compressed (flake/flake.nix now includes compressed-image-transport
+     for this), since a raw frame is ~6MB and only the compressed JPEG (a
+     couple hundred KB) fits through run_remote_viz.sh's bandwidth-limited
+     SSM-tunneled remote-viz setup. -->
 
   <arg name="data_bag" default="$(dirname)/../../rosbag_compressed_2022-09-15-14-23-20.bag"/>
-  <arg name="rate" default="1.0" doc="bag playback rate"/>
+  <arg name="rate" default="1.0" doc="bag playback rate - lower this a lot
+       (e.g. 0.1) when viewing over run_remote_viz.sh's sshuttle/SSM tunnel,
+       whose bandwidth can't keep up with the point cloud's full-rate 10Hz"/>
   <arg name="start_offset" default="0.0" doc="seconds into the bag to start
        playback from (rosbag play --start)"/>
-  <arg name="play_delay" default="2" doc="seconds to wait before playing the
-       bag, so the decompress node is up before images start arriving"/>
+  <arg name="play_delay" default="2" doc="seconds to wait before playing the bag"/>
   <arg name="rviz" default="true" doc="show config/rviz/view_grape_bag.rviz
-       (raw video + raw point cloud)"/>
+       (compressed video + raw point cloud)"/>
   <arg name="rviz_launch_prefix" default="env LIBGL_ALWAYS_SOFTWARE=1 nice"
        doc="see semantic_pointcloud_grape.launch's own doc for this arg -
        nixGLIntel assumes a local Intel GPU, wrong for a remote/ssh -X rviz"/>
-
-  <node pkg="semantic_pointcloud" type="zed_decompress_node.py" name="zed_front_decompress">
-    <remap from="~in" to="/front/zed_node/rgb/image_rect_color/compressed"/>
-    <remap from="~out" to="/front/zed_node/rgb/image_rect_color_raw"/>
-  </node>
 
   <param name="use_sim_time" value="true"/>
   <node pkg="rosbag" type="play" name="data_bag_player" output="screen" required="true"
