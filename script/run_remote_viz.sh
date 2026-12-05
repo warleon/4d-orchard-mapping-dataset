@@ -66,6 +66,13 @@ LAUNCH_FILE="$1"
 shift
 LAUNCH_ARGS=("$@")
 
+if [[ "$LAUNCH_FILE" != */* ]]; then
+  # roslaunch rejects a bare filename with no '/' ("is not a launch file
+  # name") - every launch file this script is documented to take lives
+  # under launch/, so fill that in for the usual "just the filename" usage
+  LAUNCH_FILE="launch/$LAUNCH_FILE"
+fi
+
 if [[ -z "$RVIZ_CONFIG" ]]; then
   # default to the rviz config named after the launch file (e.g.
   # view_grape_bag.launch -> config/rviz/view_grape_bag.rviz) if one exists,
