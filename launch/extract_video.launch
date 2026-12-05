@@ -1,0 +1,50 @@
+<launch>
+<!-- Dumps the grape rig's ZED front camera stream straight out of a bag into a
+     standalone video file, via image_view's video_recorder node (already in
+     flake/flake.nix's rosEnv as the "image-view" package - nothing to install).
+
+     video_recorder subscribes over image_transport, but this environment's
+     compressed_image_transport build only registers the publisher-side
+     plugin, not the subscriber side (see semantic_pointcloud_grape.launch's
+     own comment), so it can't subscribe to .../compressed directly - decompress
+     via zed_decompress_node.py first, same as extract_grape_images.launch and
+     semantic_pointcloud_grape.launch.
+
+     Codec is MJPG (Motion JPEG): OpenCV encodes it internally rather than via
+     an ffmpeg/x264 backend, so it works regardless of how this environment's
+     opencv was built, and, being JPEG-based like the bag's own
+     image_rect_color/compressed topic, gives good quality per frame at a
+     real compression ratio (unlike raw/rawvideo, which isn't compressed at
+     all). -->
+
+  <arg name="data_bag" default="$(dirname)/../../rosbag_compressed_2022-09-15-14-23-20.bag"
+       doc="bag with /front/zed_node/rgb/image_rect_color/compressed"/>
+  <arg name="rate" default="1.0" doc="bag playback rate"/>
+  <arg name="start_offset" default="0.0" doc="seconds into the bag to start
+       playback from (rosbag play --start)"/>
+  <arg name="play_delay" default="2" doc="seconds to wait before playing the bag"/>
+  <arg name="output_filename" default="$(dirname)/../../grape_bag_video.avi"
+       doc="path video_recorder writes to; extension should stay .avi to
+       match the MJPG codec below"/>
+  <arg name="fps" default="15" doc="output video framerate - matches the
+       ZED's native ~15fps (see view_grape_bag.launch's own comment)"/>
+  <arg name="codec" default="MJPG" doc="fourcc passed to OpenCV's VideoWriter"/>
+
+  <node pkg="semantic_pointcloud" type="zed_decompress_node.py" name="zed_front_decompress">
+    <remap from="~in" to="/front/zed_node/rgb/image_rect_color/compressed"/>
+    <remap from="~out" to="/front/zed_node/rgb/image_rect_color_raw"/>
+  </node>
+
+  <node pkg="image_view" type="video_recorder" name="zed_front_video_recorder" output="screen">
+    <remap from="image" to="/front/zed_node/rgb/image_rect_color_raw"/>
+    <param name="filename" value="$(arg output_filename)"/>
+    <param name="fps" value="$(arg fps)"/>
+    <param name="codec" value="$(arg codec)"/>
+  </node>
+
+  <param name="use_sim_time" value="true"/>
+  <node pkg="rosbag" type="play" name="data_bag_player" output="screen" required="true"
+        launch-prefix="bash -c 'sleep $(arg play_delay); $0 $@' "
+        args="--clock $(arg data_bag) --rate $(arg rate) --start $(arg start_offset)"/>
+
+</launch>

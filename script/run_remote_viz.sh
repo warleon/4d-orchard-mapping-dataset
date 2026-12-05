@@ -128,7 +128,7 @@ fi
 echo "==> instance up, ssh reachable"
 
 echo "==> stopping any leftover ROS processes on remote"
-ssh_remote 'pkill -9 -f "roslaunch|rosmaster|rosout|laserMapping|run_mapping_online|data_bag_player|zed_front_decompress|semantic_pointcloud_node|rosbag|extract_image" 2>/dev/null; true'
+ssh_remote 'pkill -9 -f "roslaunch|rosmaster|rosout|laserMapping|run_mapping_online|data_bag_player|zed_front_decompress|semantic_pointcloud_node|rosbag|extract_image|image_transport/republish" 2>/dev/null; true'
 sleep 1
 
 echo "==> launching $LAUNCH_FILE on remote (args: ${LAUNCH_ARGS[*]:-none})"
@@ -198,15 +198,30 @@ cd "$LOCAL_REPO"
 # because rviz silently missing a plugin (showing e.g. "No Image" instead
 # of an error) makes a stale env otherwise hard to notice.
 NIX_DEV() {
-  nix --extra-experimental-features "nix-command flakes" develop ./flake --command "$@"
+  # The devshell forces ROS_MASTER_URI back to the ROS default
+  # (http://localhost:11311) as it's constructed - e.g. a makeWrapper --set
+  # baked into a nix-ros-overlay package - so exporting it before `nix
+  # develop` is a no-op; it has to be (re)exported *inside* the --command,
+  # after the shell is built, to actually stick.
+  nix --extra-experimental-features "nix-command flakes" develop ./flake --command \
+    bash -c 'export ROS_MASTER_URI="$1"; shift; exec "$@"' bash "$ROS_MASTER_URI" "$@"
 }
+
+TOPICS_REACHABLE=0
 for _ in $(seq 1 20); do
   if NIX_DEV timeout 5 rostopic list >/dev/null 2>&1; then
     echo "==> topics reachable"
+    TOPICS_REACHABLE=1
     break
   fi
   sleep 3
 done
+
+if [[ "$TOPICS_REACHABLE" -eq 0 ]]; then
+  echo "==> error: topics never became reachable through the tunnel (ROS_MASTER_URI=$ROS_MASTER_URI)" >&2
+  echo "    check the remote log and tunnel before retrying" >&2
+  exit 1
+fi
 
 if [[ "$SKIP_RVIZ" -eq 0 ]]; then
   echo "==> launching local rviz ($RVIZ_CONFIG)"

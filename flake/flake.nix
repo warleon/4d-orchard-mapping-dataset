@@ -120,6 +120,14 @@
               # bandwidth-constrained SSM-tunneled remote-viz setup, where
               # the raw ZED image was too large to arrive at all
               compressed-image-transport
+              # per-frame JPEG still saturates the ~600KB/s SSM tunnel at
+              # only ~1-2fps - theora's inter-frame (video) compression
+              # instead of independent JPEGs per frame gets much more fps
+              # out of the same bandwidth for the mostly-static orchard
+              # footage. view_grape_bag.launch republishes compressed ->
+              # theora on the remote side so only the theora stream
+              # crosses the tunnel.
+              theora-image-transport
               # ... other ROS packages
             ];
           };

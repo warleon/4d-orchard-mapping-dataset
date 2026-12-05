@@ -10,21 +10,45 @@
      played back as-is, unlike /cloud_registered which only exists while
      faster-lio is mapping. Unlike extract_grape_images.launch and
      semantic_pointcloud_grape.launch, this one doesn't decompress the ZED
-     image via zed_decompress_node.py - rviz subscribes straight to
-     .../compressed (flake/flake.nix now includes compressed-image-transport
-     for this), since a raw frame is ~6MB and only the compressed JPEG (a
-     couple hundred KB) fits through run_remote_viz.sh's bandwidth-limited
-     SSM-tunneled remote-viz setup. -->
+     image via zed_decompress_node.py.
+
+     Video over run_remote_viz.sh's SSM-tunneled remote-viz setup: the raw
+     ZED frame is ~6MB, too big to cross the tunnel at all. Per-frame JPEG
+     (.../compressed, flake/flake.nix's compressed-image-transport) gets it
+     down to ~350KB at the bag's recorded quality (~95), but the SSM
+     tunnel itself only does ~600KB/s, so that still caps out around
+     1-2fps - nowhere near the camera's native ~15fps. theora
+     (flake/flake.nix's theora-image-transport) was tried to exploit
+     inter-frame compression instead, but its stateful decode never
+     recovers from the tunnel's occasional mid-stream corruption (a known
+     sshuttle "auto" method bug, see run_remote_viz.sh's own comment) -
+     one corrupted packet and every frame after is garbage. recompress
+     (below) instead republishes the bag's JPEG at a much lower quality
+     (see jpeg_quality) on the remote side, so each frame stays small
+     enough to get more fps out of the same ~600KB/s while staying
+     stateless: a tunnel glitch only ruins the one frame it hits.
+     config/rviz/view_grape_bag.rviz subscribes to the recompressed topic
+     with the compressed transport. The point cloud display defaults to
+     off in that config too, since one /os_cloud_node/points message alone
+     (~1.57MB at ~10Hz, ~15.7MB/s) would otherwise dwarf the entire tunnel
+     budget on its own. -->
 
   <arg name="data_bag" default="$(dirname)/../../rosbag_compressed_2022-09-15-14-23-20.bag"/>
   <arg name="rate" default="1.0" doc="bag playback rate - lower this a lot
-       (e.g. 0.1) when viewing over run_remote_viz.sh's sshuttle/SSM tunnel,
-       whose bandwidth can't keep up with the point cloud's full-rate 10Hz"/>
+       (e.g. 0.1) if the point cloud display is turned back on in rviz,
+       since the tunnel's ~600KB/s can't keep up with its full-rate 10Hz"/>
   <arg name="start_offset" default="0.0" doc="seconds into the bag to start
        playback from (rosbag play --start)"/>
   <arg name="play_delay" default="2" doc="seconds to wait before playing the bag"/>
+  <arg name="recompress" default="true" doc="republish the ZED image's JPEG
+       stream at jpeg_quality on the remote side, for rviz to subscribe to
+       instead over the tunnel - see the note above"/>
+  <arg name="jpeg_quality" default="15" doc="JPEG quality (1-100) for the
+       recompress republish - lower means smaller/faster over the tunnel
+       but blockier image; 15 is an aggressive starting point for the
+       ~600KB/s tunnel budget"/>
   <arg name="rviz" default="true" doc="show config/rviz/view_grape_bag.rviz
-       (compressed video + raw point cloud)"/>
+       (video + point cloud, point cloud off by default)"/>
   <arg name="rviz_launch_prefix" default="env LIBGL_ALWAYS_SOFTWARE=1 nice"
        doc="see semantic_pointcloud_grape.launch's own doc for this arg -
        nixGLIntel assumes a local Intel GPU, wrong for a remote/ssh -X rviz"/>
@@ -33,6 +57,14 @@
   <node pkg="rosbag" type="play" name="data_bag_player" output="screen" required="true"
         launch-prefix="bash -c 'sleep $(arg play_delay); $0 $@' "
         args="--clock $(arg data_bag) --rate $(arg rate) --start $(arg start_offset)"/>
+
+  <param if="$(arg recompress)"
+         name="/front/zed_node/rgb/image_rect_color_lowq/compressed/jpeg_quality"
+         value="$(arg jpeg_quality)"/>
+  <node if="$(arg recompress)" pkg="image_transport" type="republish"
+        name="zed_front_recompress" output="screen"
+        args="compressed in:=/front/zed_node/rgb/image_rect_color
+              compressed out:=/front/zed_node/rgb/image_rect_color_lowq"/>
 
   <group if="$(arg rviz)">
     <node launch-prefix="$(arg rviz_launch_prefix)" pkg="rviz" type="rviz" name="view_grape_bag_rviz"

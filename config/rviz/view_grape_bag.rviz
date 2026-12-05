@@ -46,7 +46,7 @@ Visualization Manager:
       Value: true
     - Class: rviz/Image
       Enabled: true
-      Image Topic: /front/zed_node/rgb/image_rect_color
+      Image Topic: /front/zed_node/rgb/image_rect_color_lowq
       Max Value: 1
       Median window: 5
       Min Value: 0
@@ -68,7 +68,7 @@ Visualization Manager:
       Color: 255; 255; 255
       Color Transformer: Intensity
       Decay Time: 0
-      Enabled: true
+      Enabled: false
       Invert Rainbow: false
       Max Color: 255; 255; 255
       Min Color: 0; 0; 0
