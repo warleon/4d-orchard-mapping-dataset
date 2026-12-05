@@ -136,7 +136,7 @@ REMOTE_LOG="/tmp/run_remote_viz_$(date +%s).log"
 ssh_remote "
   cd $REMOTE_REPO
   setsid nohup env ROS_IP=$REMOTE_IP nix --extra-experimental-features 'nix-command flakes' develop ./flake --command bash -c '
-    source ws/devel/setup.bash
+    source ws/devel/setup.bash 2>/dev/null
     export ROS_IP=$REMOTE_IP
     roslaunch $LAUNCH_FILE rviz:=false ${LAUNCH_ARGS[*]}
   ' > $REMOTE_LOG 2>&1 < /dev/null &
@@ -195,16 +195,21 @@ export ROS_MASTER_URI="http://$REMOTE_IP:11311"
 
 echo "==> waiting for topics to be reachable through the tunnel"
 cd "$LOCAL_REPO"
-# devel/setup.bash's bash-completion registration (`complete ...`) assumes an
-# interactive shell and fails under this script's non-interactive bash - set
-# -e would otherwise treat that harmless failure as fatal, and it's noisy
-# enough (one "command not found" per completion rule) to drown out the
-# rest of this script's own output, hence both the set +e and the 2>/dev/null
-set +e
-source ws/devel/setup.bash 2>/dev/null
-set -e
+# Run the local half through `nix develop ./flake --command ...` directly
+# rather than relying on direnv's cached env (as the rest of this script
+# did before) - nix-direnv here has repeatedly kept serving a stale
+# ROS_PACKAGE_PATH after a flake.nix edit (e.g. adding
+# compressed-image-transport) even across `direnv reload` / new shells,
+# for reasons not fully root-caused. The remote roslaunch invocation
+# above already goes through `nix develop` directly for the same reason
+# and has never had this problem - do the same here for consistency, and
+# because rviz silently missing a plugin (showing e.g. "No Image" instead
+# of an error) makes a stale env otherwise hard to notice.
+NIX_DEV() {
+  nix --extra-experimental-features "nix-command flakes" develop ./flake --command "$@"
+}
 for _ in $(seq 1 20); do
-  if timeout 5 rostopic list >/dev/null 2>&1; then
+  if NIX_DEV timeout 5 rostopic list >/dev/null 2>&1; then
     echo "==> topics reachable"
     break
   fi
@@ -213,7 +218,7 @@ done
 
 if [[ "$SKIP_RVIZ" -eq 0 ]]; then
   echo "==> launching local rviz ($RVIZ_CONFIG)"
-  nixGLIntel rviz -d "$RVIZ_CONFIG"
+  NIX_DEV nixGLIntel rviz -d "$RVIZ_CONFIG"
 else
   echo "==> --no-rviz set; skipping. ROS_MASTER_URI=$ROS_MASTER_URI"
 fi
