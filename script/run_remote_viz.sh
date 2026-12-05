@@ -180,9 +180,11 @@ echo "==> waiting for topics to be reachable through the tunnel"
 cd "$LOCAL_REPO"
 # devel/setup.bash's bash-completion registration (`complete ...`) assumes an
 # interactive shell and fails under this script's non-interactive bash - set
-# -e would otherwise treat that harmless failure as fatal and abort here
+# -e would otherwise treat that harmless failure as fatal, and it's noisy
+# enough (one "command not found" per completion rule) to drown out the
+# rest of this script's own output, hence both the set +e and the 2>/dev/null
 set +e
-source ws/devel/setup.bash
+source ws/devel/setup.bash 2>/dev/null
 set -e
 for _ in $(seq 1 20); do
   if timeout 5 rostopic list >/dev/null 2>&1; then
