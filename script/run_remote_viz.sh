@@ -171,17 +171,19 @@ if [[ "$SKIP_TUNNEL" -eq 0 ]]; then
       sleep 1
     fi
     echo "==> starting sshuttle tunnel to $REMOTE_IP (needs sudo)"
-    # --method auto picks nft on this host, which has a known sshuttle bug:
+    # NOTE: --method auto (nft on this host) has a known sshuttle bug where
     # its connection tracking marks a channel closed mid-transfer under load
     # and silently drops every TCP_DATA chunk still arriving for it (visible
     # as "closed channel N got cmd=TCP_DATA" spam in `journalctl -t sshuttle`)
     # - harmless for small XMLRPC-sized messages, but it blackholes anything
-    # multi-packet (a ~1.5MB point cloud, even a 2MB plain file over curl
-    # hung at 0 bytes transferred). tproxy doesn't share nft's conntrack
-    # path, so it isn't hit by this.
+    # multi-packet (e.g. a ~1.5MB point cloud message). --method tproxy was
+    # tried as a fix but installed no firewall rules at all on this host
+    # (nothing tproxy-related in `nft list ruleset` despite xt_TPROXY being
+    # loaded) and broke routing entirely, so auto (the default) stays here
+    # until tproxy's setup failure on this host is actually root-caused.
     nix --extra-experimental-features "nix-command flakes" shell nixpkgs#sshuttle --command \
       sudo env AWS_CONFIG_FILE="$HOME/.aws/config" AWS_SHARED_CREDENTIALS_FILE="$HOME/.aws/credentials" \
-      sshuttle -r "$SSH_HOST" "$REMOTE_IP/32" --method tproxy \
+      sshuttle -r "$SSH_HOST" "$REMOTE_IP/32" \
       --ssh-cmd "ssh -F $HOME/.ssh/config -i $HOME/.ssh/anthony-gpu-key" \
       -D --pidfile="$SSHUTTLE_PIDFILE"
     echo "    tunnel backgrounded (pidfile: $SSHUTTLE_PIDFILE)"
