@@ -152,43 +152,35 @@ echo "==> master is up"
 
 SSHUTTLE_PIDFILE=/tmp/run_remote_viz_sshuttle.pid
 if [[ "$SKIP_TUNNEL" -eq 0 ]]; then
-  TUNNEL_ALIVE=0
+  # Always start a fresh tunnel rather than reusing an old one. --method
+  # auto (nft on this host) has a known sshuttle bug where its connection
+  # tracking marks a channel closed under load/idle and silently drops
+  # traffic for it afterward (visible as "closed channel N got
+  # cmd=TCP_DATA" spam in `journalctl -t sshuttle`) - this isn't limited to
+  # the original bulk-transfer symptom: a tunnel reused across many runs
+  # over hours degraded to refusing every new XMLRPC write outright, even
+  # though a simple TCP-connect health check still passed (the connect
+  # itself succeeds; it's only writes on top of the proxied session that
+  # get refused once the channel's been reaped). --method tproxy was tried
+  # as a fix but installed no firewall rules at all on this host (nothing
+  # tproxy-related in `nft list ruleset` despite xt_TPROXY being loaded)
+  # and broke routing entirely, so auto (the default) stays here until
+  # tproxy's setup failure on this host is actually root-caused - starting
+  # a fresh, short-lived tunnel per run is the workaround in the meantime.
   if [[ -f "$SSHUTTLE_PIDFILE" ]] && sudo kill -0 "$(cat "$SSHUTTLE_PIDFILE")" 2>/dev/null; then
-    # the process surviving isn't enough - its ssh session can have dropped
-    # (e.g. the transient SSM "Port" error seen elsewhere in this script)
-    # while sshuttle itself keeps running without actually routing anymore
-    if timeout 5 bash -c "echo >/dev/tcp/$REMOTE_IP/11311" 2>/dev/null; then
-      TUNNEL_ALIVE=1
-    fi
+    echo "==> stopping existing tunnel (pid $(cat "$SSHUTTLE_PIDFILE")) to start a fresh one"
+    sudo kill "$(cat "$SSHUTTLE_PIDFILE")" 2>/dev/null || true
+    sleep 1
   fi
-  if [[ "$TUNNEL_ALIVE" -eq 1 ]]; then
-    echo "==> sshuttle tunnel already running (pid $(cat "$SSHUTTLE_PIDFILE")), reusing it"
-  else
-    if [[ -f "$SSHUTTLE_PIDFILE" ]]; then
-      echo "==> existing tunnel (pid $(cat "$SSHUTTLE_PIDFILE")) is stale, restarting it"
-      sudo kill "$(cat "$SSHUTTLE_PIDFILE")" 2>/dev/null || true
-      rm -f "$SSHUTTLE_PIDFILE"
-      sleep 1
-    fi
-    echo "==> starting sshuttle tunnel to $REMOTE_IP (needs sudo)"
-    # NOTE: --method auto (nft on this host) has a known sshuttle bug where
-    # its connection tracking marks a channel closed mid-transfer under load
-    # and silently drops every TCP_DATA chunk still arriving for it (visible
-    # as "closed channel N got cmd=TCP_DATA" spam in `journalctl -t sshuttle`)
-    # - harmless for small XMLRPC-sized messages, but it blackholes anything
-    # multi-packet (e.g. a ~1.5MB point cloud message). --method tproxy was
-    # tried as a fix but installed no firewall rules at all on this host
-    # (nothing tproxy-related in `nft list ruleset` despite xt_TPROXY being
-    # loaded) and broke routing entirely, so auto (the default) stays here
-    # until tproxy's setup failure on this host is actually root-caused.
-    nix --extra-experimental-features "nix-command flakes" shell nixpkgs#sshuttle --command \
-      sudo env AWS_CONFIG_FILE="$HOME/.aws/config" AWS_SHARED_CREDENTIALS_FILE="$HOME/.aws/credentials" \
-      sshuttle -r "$SSH_HOST" "$REMOTE_IP/32" \
-      --ssh-cmd "ssh -F $HOME/.ssh/config -i $HOME/.ssh/anthony-gpu-key" \
-      -D --pidfile="$SSHUTTLE_PIDFILE"
-    echo "    tunnel backgrounded (pidfile: $SSHUTTLE_PIDFILE)"
-    sleep 2
-  fi
+  rm -f "$SSHUTTLE_PIDFILE"
+  echo "==> starting sshuttle tunnel to $REMOTE_IP (needs sudo)"
+  nix --extra-experimental-features "nix-command flakes" shell nixpkgs#sshuttle --command \
+    sudo env AWS_CONFIG_FILE="$HOME/.aws/config" AWS_SHARED_CREDENTIALS_FILE="$HOME/.aws/credentials" \
+    sshuttle -r "$SSH_HOST" "$REMOTE_IP/32" \
+    --ssh-cmd "ssh -F $HOME/.ssh/config -i $HOME/.ssh/anthony-gpu-key" \
+    -D --pidfile="$SSHUTTLE_PIDFILE"
+  echo "    tunnel backgrounded (pidfile: $SSHUTTLE_PIDFILE)"
+  sleep 2
 fi
 
 export ROS_MASTER_URI="http://$REMOTE_IP:11311"
